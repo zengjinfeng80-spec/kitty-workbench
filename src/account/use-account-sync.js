@@ -6,6 +6,33 @@ import { createSyncEngine } from '../sync/sync-engine.js';
 import { createSerialTaskQueue } from '../sync/serial-task-queue.js';
 import { isSupabaseConfigured, supabase } from '../supabase/client.js';
 
+export function getAuthErrorMessage(error, action = 'send') {
+  const code = String(error?.code || '').toLowerCase();
+  const status = Number(error?.status || 0);
+  const raw = String(error?.message || '').trim();
+  const message = raw.toLowerCase();
+  if (status === 429 || code.includes('rate') || message.includes('rate limit') || message.includes('too many')) {
+    return '验证码发送过于频繁，请稍后再试。';
+  }
+  if (message.includes('redirect') || code.includes('redirect')) {
+    return '登录回调地址未加入 Supabase 白名单，请在 Authentication → URL Configuration 添加 Kitty 工作台地址。';
+  }
+  if (message.includes('smtp') || message.includes('confirmation email') || message.includes('magic link') || message.includes('email provider')) {
+    return 'Supabase 邮件服务暂不可用，请检查 SMTP、发件人和邮件模板配置。';
+  }
+  if (code.includes('signup_disabled') || message.includes('signups not allowed')) {
+    return '当前 Supabase 项目未开放邮箱注册，请在 Authentication → Providers 中启用 Email。';
+  }
+  if (message.includes('invalid email') || code.includes('email_address_invalid')) {
+    return '邮箱地址格式不正确，请检查后重试。';
+  }
+  if (message.includes('fetch') || message.includes('network') || message.includes('failed to send request')) {
+    return '无法连接登录服务，请检查网络后重试。';
+  }
+  if (action === 'verify') return '验证码不正确或已过期，请重新获取。';
+  return raw ? `验证码发送失败：${raw}` : '验证码发送失败，请稍后重试。';
+}
+
 function emptyAccountData(defaults) {
   return {
     ...defaults,
@@ -121,17 +148,19 @@ export function useAccountSync({ localData, defaults, notify }) {
   }, [refreshPending, session, syncNow]);
 
   const sendCode = async (email) => {
+    if (!supabase) throw new Error('登录服务尚未配置，请联系管理员。');
     const emailRedirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString();
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: { shouldCreateUser: true, emailRedirectTo },
     });
-    if (error) throw new Error('验证码发送失败，请稍后重试');
+    if (error) throw new Error(getAuthErrorMessage(error));
   };
 
   const verifyCode = async (email, token) => {
+    if (!supabase) throw new Error('登录服务尚未配置，请联系管理员。');
     const { error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
-    if (error) throw new Error('验证码不正确或已过期');
+    if (error) throw new Error(getAuthErrorMessage(error, 'verify'));
   };
 
   const confirmMigration = async () => {
