@@ -11,6 +11,9 @@ export function getAuthErrorMessage(error, action = 'send') {
   const status = Number(error?.status || 0);
   const raw = String(error?.message || '').trim();
   const message = raw.toLowerCase();
+  if (status === 540 || message.includes('project paused') || message.includes('project is paused')) {
+    return '登录服务所在的 Supabase 项目已暂停，请在 Supabase 控制台恢复项目后再试。';
+  }
   if (status === 429 || code.includes('rate') || message.includes('rate limit') || message.includes('too many')) {
     return '验证码发送过于频繁，请稍后再试。';
   }

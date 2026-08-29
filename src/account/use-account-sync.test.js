@@ -6,6 +6,7 @@ describe('认证错误提示', () => {
     expect(getAuthErrorMessage({ status: 429, message: 'rate limit exceeded' })).toContain('过于频繁');
     expect(getAuthErrorMessage({ message: 'redirect_to_not_allowed' })).toContain('白名单');
     expect(getAuthErrorMessage({ message: 'Error sending confirmation email' })).toContain('SMTP');
+    expect(getAuthErrorMessage({ status: 540, message: 'Project paused' })).toContain('项目已暂停');
   });
 
   it('保留未知发送错误便于定位', () => {
