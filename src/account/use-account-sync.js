@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { countLocalRecords, createChangeSet, recordsToWorkbench } from '../sync/data-model.js';
 import { getDeviceId } from '../sync/device.js';
-import { loadAccountRecords, readPendingChanges, saveAccountRecords } from '../sync/indexed-db.js';
+import { loadAccountRecords, readPendingChanges, saveAccountChanges } from '../sync/indexed-db.js';
 import { createSyncEngine } from '../sync/sync-engine.js';
 import { createSerialTaskQueue } from '../sync/serial-task-queue.js';
 import { isSupabaseConfigured, supabase } from '../supabase/client.js';
@@ -143,8 +143,7 @@ export function useAccountSync({ localData, defaults, notify }) {
       const deviceId = await getDeviceId();
       const changes = await createChangeSet(previous, next, { userId: session.user.id, deviceId, now: new Date().toISOString() });
       if (!changes.length) return;
-      await saveAccountRecords(session.user.id, changes);
-      await engineRef.current.enqueue(changes);
+      await saveAccountChanges(session.user.id, changes);
       await refreshPending(session.user.id);
       if (navigator.onLine) await syncNow(); else setStatus('offline');
     }).catch(() => setStatus('error'));

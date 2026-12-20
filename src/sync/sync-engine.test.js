@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeWorkbenchDb, enqueueChanges, readPendingChanges } from './indexed-db.js';
+import { toCloudRecords } from './data-model.js';
 import { createSyncEngine } from './sync-engine.js';
 
 function createClient({ remote = [], upsertError = null } = {}) {
@@ -88,5 +89,26 @@ describe('同步引擎', () => {
 
     expect(merged).toContainEqual(remoteRecord);
     expect(merged.some((record) => record.payload?.text === '本机记录')).toBe(true);
+  });
+
+  it('旧本地记录没有更新时间时保留同 ID 的云端更新', async () => {
+    const data = {
+      profile: { nickname: '本地旧昵称' }, tasks: [{ id: 7, text: '本地旧内容' }], records: [], events: [],
+      fitnessEntries: [], keepsakes: [], diaryEntries: [], cycleEntries: [],
+    };
+    const localRecords = await toCloudRecords(data, { userId: 'user-a', deviceId: 'device-a', migrationId: 'migration-a' });
+    const task = localRecords.find((record) => record.record_type === 'task');
+    const cloudRecord = {
+      ...task,
+      payload: { id: 7, text: '云端较新内容' },
+      updated_at: '2026-12-19T10:00:00.000Z',
+    };
+    const { client, upsert } = createClient({ remote: [cloudRecord] });
+    const engine = createSyncEngine({ client, userId: 'user-a', deviceId: 'device-a' });
+
+    const merged = await engine.migrate(data, 'migration-a');
+
+    expect(upsert.mock.calls[0][0]).not.toContainEqual(expect.objectContaining({ id: task.id }));
+    expect(merged).toContainEqual(cloudRecord);
   });
 });

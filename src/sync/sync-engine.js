@@ -28,8 +28,7 @@ export function createSyncEngine({ client, userId, deviceId }) {
     if (!pending.length) return [];
     const { error } = await client.from('workbench_records').upsert(pending, { onConflict: 'user_id,id' });
     assertNoError(error);
-    await saveAccountRecords(userId, pending);
-    await removePendingChanges(userId, pending.map((record) => record.id));
+    await removePendingChanges(userId, pending);
     return pending;
   }
 
@@ -52,9 +51,22 @@ export function createSyncEngine({ client, userId, deviceId }) {
     assertNoError(batchError);
 
     const records = await toCloudRecords(localData, { userId, deviceId, migrationId });
-    const { error: recordsError } = await client.from('workbench_records').upsert(records, { onConflict: 'user_id,id' });
-    assertNoError(recordsError);
-    await saveAccountRecords(userId, records);
+    const { data: remote = [], error: readError } = await client.from('workbench_records').select('*').eq('user_id', userId);
+    assertNoError(readError);
+    const remoteById = new Map(remote.map((record) => [record.id, record]));
+    const additions = records.filter((record) => {
+      const existing = remoteById.get(record.id);
+      if (!existing) return true;
+      const sourceTimestamp = record.payload?.updated_at;
+      return typeof sourceTimestamp === 'string'
+        && Number.isFinite(Date.parse(sourceTimestamp))
+        && Date.parse(record.updated_at) > Date.parse(existing.updated_at);
+    });
+    if (additions.length) {
+      const { error: recordsError } = await client.from('workbench_records').upsert(additions, { onConflict: 'user_id,id' });
+      assertNoError(recordsError);
+      await saveAccountRecords(userId, additions);
+    }
 
     const { error: completeError } = await client.from('migration_batches')
       .update({ status: 'completed', completed_at: new Date().toISOString() })

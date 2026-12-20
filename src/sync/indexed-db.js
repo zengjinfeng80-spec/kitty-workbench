@@ -68,15 +68,35 @@ export function enqueueChanges(userId, records) {
   return putByUser('queue', userId, records);
 }
 
+export async function saveAccountChanges(userId, records) {
+  const database = await openWorkbenchDb();
+  const transaction = database.transaction(['records', 'queue'], 'readwrite');
+  const cached = transaction.objectStore('records');
+  const queued = transaction.objectStore('queue');
+  records.forEach((record) => {
+    cached.put({ ...record, userId });
+    queued.put({ ...record, userId });
+  });
+  await transactionDone(transaction);
+}
+
 export function readPendingChanges(userId) {
   return readByUser('queue', userId);
 }
 
-export async function removePendingChanges(userId, ids) {
+export async function removePendingChanges(userId, uploadedRecords) {
   const database = await openWorkbenchDb();
   const transaction = database.transaction('queue', 'readwrite');
   const store = transaction.objectStore('queue');
-  ids.forEach((id) => store.delete([userId, id]));
+  uploadedRecords.forEach((uploaded) => {
+    const request = store.get([userId, uploaded.id]);
+    request.onsuccess = () => {
+      const current = request.result;
+      if (current && JSON.stringify(current) === JSON.stringify({ ...uploaded, userId })) {
+        store.delete([userId, uploaded.id]);
+      }
+    };
+  });
   await transactionDone(transaction);
 }
 
